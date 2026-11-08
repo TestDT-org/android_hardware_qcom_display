@@ -146,6 +146,16 @@ HWCwbConfig HWDeviceDRM::cwb_config_ = {};
 std::mutex HWDeviceDRM::cwb_state_lock_;
 bool HWDeviceDRM::reset_planes_luts_ = true;
 
+static uint32_t GetSubModePixelClock(const sde_drm::DRMModeInfo &mode) {
+  if (mode.curr_submode_index < mode.sub_modes.size()) {
+    uint32_t clock = mode.sub_modes[mode.curr_submode_index].pixel_clk_khz;
+    if (clock) {
+      return clock;
+    }
+  }
+  return mode.mode.clock;
+}
+
 static PPBlock GetPPBlock(const HWToneMapLut &lut_type) {
   PPBlock pp_block = kPPBlockMax;
   switch (lut_type) {
@@ -794,13 +804,9 @@ DisplayError HWDeviceDRM::PopulateDisplayAttributes(uint32_t index) {
   display_attributes_[index].v_total = mode.vtotal;
   display_attributes_[index].h_total = mode.htotal;
 
-  display_attributes_[index].clock_khz = mode.clock;
-  if (!default_mode_) {
-    const auto &sub_mode = conn_mode.sub_modes[conn_mode.curr_submode_index];
-    if (sub_mode.pixel_clk_khz) {
-      display_attributes_[index].clock_khz = sub_mode.pixel_clk_khz;
-    }
-  }
+  // DSC submodes can have a different pixel clock from the logical DRM mode.
+  display_attributes_[index].clock_khz =
+      default_mode_ ? mode.clock : GetSubModePixelClock(conn_mode);
 
   // If driver doesn't return panel width/height information, default to 320 dpi
   if (INT(mm_width) <= 0 || INT(mm_height) <= 0) {
@@ -1052,6 +1058,10 @@ DisplayError HWDeviceDRM::GetDisplayAttributes(uint32_t index,
     return kErrorParameters;
   }
   *display_attributes = display_attributes_[index];
+  if (!default_mode_) {
+    // Compression switches can select another submode without changing the mode index.
+    display_attributes->clock_khz = GetSubModePixelClock(connector_info_.modes[index]);
+  }
   return kErrorNone;
 }
 

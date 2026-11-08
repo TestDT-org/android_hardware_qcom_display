@@ -791,9 +791,9 @@ void DRMConnector::ParseModeProperties(uint64_t blob_id, DRMConnectorInfo *info)
   // TODO(user): Add support for dyn_pclk_list
   const string submode_string = "submode_idx=";
   const string compression_mode = "dsc_mode=";
-  const string pixel_clk_khz = "pixel_clk_khz=";
   const string preferred_submode_string = "preferred_submode_idx=";
   const string qsync_min_fps = "qsync_min_fps=";
+  const string pixel_clk_khz = "pixel_clk_khz=";
 
   DRMModeInfo *mode_item = &info->modes.at(0);
   DRMSubModeInfo *submode_item = NULL;
@@ -810,7 +810,7 @@ void DRMConnector::ParseModeProperties(uint64_t blob_id, DRMConnectorInfo *info)
       mode_item = &info->modes.at(index++);
       submode_item = NULL;
       submode_index = 0;
-    } else if (line.find(submode_string) != string::npos) {
+    } else if (line.find(submode_string) == 0) {
       string submode_idx(line, submode_string.length());
       DRMSubModeInfo submode = {};
       mode_item->sub_modes.push_back(submode);
@@ -826,6 +826,22 @@ void DRMConnector::ParseModeProperties(uint64_t blob_id, DRMConnectorInfo *info)
         submode_index = 0;
       }
       submode_item->topology = GetTopologyEnum(string(line, topology.length()));
+    } else if (line.find(pixel_clk_khz) == 0) {
+      const char *value = line.c_str() + pixel_clk_khz.length();
+      char *end = nullptr;
+      errno = 0;
+      unsigned long long clock = strtoull(value, &end, 10);
+      if (errno || end == value || *end != '\0' || clock > UINT32_MAX) {
+        DRM_LOGW("Invalid pixel clock: %s", value);
+        continue;
+      }
+      if (!submode_item) {
+        DRMSubModeInfo submode = {};
+        mode_item->sub_modes.push_back(submode);
+        submode_item = &mode_item->sub_modes.at(submode_index++);
+        submode_index = 0;
+      }
+      submode_item->pixel_clk_khz = static_cast<uint32_t>(clock);
     } else if (line.find(pu_num_roi) != string::npos) {
       mode_item->num_roi = std::stoi(string(line, pu_num_roi.length()));
     } else if (line.find(pu_xstart) != string::npos) {
@@ -895,13 +911,6 @@ void DRMConnector::ParseModeProperties(uint64_t blob_id, DRMConnectorInfo *info)
         submode_index = 0;
       }
       submode_item->panel_compression_mode = std::stoi(string(line, compression_mode.length()));
-    } else if (line.find(pixel_clk_khz) != string::npos) {
-      if (!submode_item) {
-        DRMSubModeInfo submode = {};
-        mode_item->sub_modes.push_back(submode);
-        submode_item = &mode_item->sub_modes.at(submode_index++);
-      }
-      submode_item->pixel_clk_khz = std::stoul(string(line, pixel_clk_khz.length()));
     } else if (line.find(qsync_min_fps) != string::npos) {
       mode_item->qsync_min_fps = std::stoi(string(line, qsync_min_fps.length()));
     }
